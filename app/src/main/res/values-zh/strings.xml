@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">今日使用</string>
+
+    <string name="subtitle_readonly">只读系统账本 · 不落盘</string>
+    <string name="summary_label">今天累计前台时长</string>
+    <string name="summary_text">%1$s  ·  %2$d 个应用</string>
+    <string name="refreshed_at">%1$s · %2$s 读取</string>
+
+    <string name="permission_message">需要「使用情况访问」权限才能读取系统统计。点下面按钮去设置里开启。</string>
+    <string name="grant_access">去授权</string>
+    <string name="grant_settings_failed">打不开设置页，请手动到「设置 → 特殊应用权限 → 使用情况访问」开启</string>
+    <string name="grant_hint">授权后回到这里，会自动读取今天的使用记录。</string>
+
+    <string name="list_header">按今天的使用时长排序</string>
+    <string name="loading">正在读取…</string>
+    <string name="empty_today">今天还没有应用使用记录。</string>
+    <string name="uninstalled">已卸载</string>
+
+    <string name="day_title_pattern">M月d日 EEE</string>
+    <string name="dur_seconds">%1$d秒</string>
+    <string name="dur_minutes">%1$d分</string>
+    <string name="dur_minutes_seconds">%1$d分%2$d秒</string>
+    <string name="dur_hours">%1$d小时</string>
+    <string name="dur_hours_minutes">%1$d小时%2$d分</string>
+</resources>

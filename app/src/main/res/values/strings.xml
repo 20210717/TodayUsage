@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Today Usage</string>
+
+    <string name="subtitle_readonly">Read-only system ledger · Nothing stored</string>
+    <string name="summary_label">Total foreground time today</string>
+    <string name="summary_text">%1$s  ·  %2$d apps</string>
+    <string name="refreshed_at">%1$s · Read at %2$s</string>
+
+    <string name="permission_message">Usage access is needed to read the system statistics. Tap the button below to enable it in Settings.</string>
+    <string name="grant_access">Grant access</string>
+    <string name="grant_settings_failed">Could not open Settings. Go to Settings → Special app access → Usage access to enable it.</string>
+    <string name="grant_hint">After granting access, come back here and today\'s usage will load automatically.</string>
+
+    <string name="list_header">Sorted by usage time today</string>
+    <string name="loading">Reading…</string>
+    <string name="empty_today">No app usage recorded today yet.</string>
+    <string name="uninstalled">Uninstalled</string>
+
+    <string name="day_title_pattern">EEE, MMM d</string>
+    <string name="dur_seconds">%1$ds</string>
+    <string name="dur_minutes">%1$dm</string>
+    <string name="dur_minutes_seconds">%1$dm %2$ds</string>
+    <string name="dur_hours">%1$dh</string>
+    <string name="dur_hours_minutes">%1$dh %2$dm</string>
+</resources>
