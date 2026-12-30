@@ -9,10 +9,12 @@
 
     <string name="summary_label">今天累计前台时长</string>
     <string name="summary_label_week">最近 7 天累计前台时长</string>
+    <string name="summary_label_day">该日累计前台时长</string>
     <string name="summary_sub_today">%1$d 个应用</string>
     <string name="summary_sub_week">日均 %1$s · %2$d 个应用</string>
     <string name="refreshed_at">%1$s · %2$s 读取</string>
     <string name="refreshed_range">%1$s – %2$s · %3$s 读取</string>
+    <string name="day_detail_at">%1$s · %2$s 读取</string>
 
     <string name="permission_message">需要「使用情况访问」权限才能读取系统统计。点下面按钮去设置里开启。</string>
     <string name="grant_access">去授权</string>
@@ -21,13 +23,16 @@
 
     <string name="list_header">按今天的使用时长排序</string>
     <string name="list_header_week">按最近 7 天的使用时长排序</string>
+    <string name="list_header_day">按该日的使用时长排序</string>
     <string name="loading">正在读取…</string>
     <string name="empty_today">今天还没有应用使用记录。</string>
     <string name="empty_range">这段时间还没有应用使用记录。</string>
+    <string name="empty_day">这一天还没有应用使用记录。</string>
     <string name="uninstalled">已卸载</string>
 
     <string name="daily_title">每日使用时长</string>
     <string name="daily_best">最高 %1$s · %2$s</string>
+    <string name="back_to_week">返回 7 天汇总</string>
 
     <string name="day_title_pattern">M月d日 EEE</string>
     <string name="short_day_pattern">M月d日</string>

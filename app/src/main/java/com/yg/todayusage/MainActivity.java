@@ -53,6 +53,7 @@ public class MainActivity extends Activity {
     private final List<Row> rows = new ArrayList<>();
     private int range = RANGE_TODAY;
     private int requestSeq = 0;
+    private int selectedDay = -1;
 
     private Palette pal;
     private RowAdapter adapter;
@@ -64,6 +65,7 @@ public class MainActivity extends Activity {
     private ListView listView;
     private TextView emptyView;
     private TextView listHeader;
+    private TextView backLink;
     private LinearLayout weekCard;
     private LinearLayout dayBars;
     private TextView weekBest;
@@ -84,6 +86,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         if (savedInstanceState != null) {
             range = savedInstanceState.getInt("range", RANGE_TODAY);
+            selectedDay = savedInstanceState.getInt("selectedDay", -1);
         }
         pal = Palette.of(getResources().getConfiguration());
         Locale locale = AppLocale.locale(this);
@@ -103,6 +106,7 @@ public class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putInt("range", range);
+        outState.putInt("selectedDay", selectedDay);
     }
 
     @Override
@@ -140,6 +144,7 @@ public class MainActivity extends Activity {
             requestSeq++;
             authBar.setVisibility(View.VISIBLE);
             weekCard.setVisibility(View.GONE);
+            backLink.setVisibility(View.GONE);
             rows.clear();
             adapter.notifyDataSetChanged();
             emptyView.setVisibility(View.VISIBLE);
@@ -153,8 +158,9 @@ public class MainActivity extends Activity {
         authBar.setVisibility(View.GONE);
         final int seq = ++requestSeq;
         final int requested = range;
+        final int requestedDay = range == RANGE_WEEK ? selectedDay : -1;
         io.execute(() -> {
-            final Result result = readRange(requested);
+            final Result result = readResult(requested, requestedDay);
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed() || seq != requestSeq) return;
                 rows.clear();
@@ -162,27 +168,44 @@ public class MainActivity extends Activity {
                 adapter.notifyDataSetChanged();
 
                 boolean week = requested == RANGE_WEEK;
-                summaryLabelView.setText(week ? R.string.summary_label_week : R.string.summary_label);
-                summaryView.setText(fmt(result.total));
-                if (week) {
+                boolean detail = week && result.selectedDay >= 0;
+                if (detail) {
+                    summaryLabelView.setText(R.string.summary_label_day);
+                    summarySubView.setText(getString(R.string.summary_sub_today, result.rows.size()));
+                    dateView.setText(getString(R.string.day_detail_at,
+                            dayFmt.format(new Date(result.detailStart)),
+                            hmFmt.format(new Date(result.now))));
+                    listHeader.setText(R.string.list_header_day);
+                    backLink.setVisibility(View.VISIBLE);
+                } else if (week) {
+                    summaryLabelView.setText(R.string.summary_label_week);
                     summarySubView.setText(getString(R.string.summary_sub_week,
                             fmt(result.total / WEEK_DAYS), result.rows.size()));
                     dateView.setText(getString(R.string.refreshed_range,
                             shortDayFmt.format(new Date(result.start)),
                             shortDayFmt.format(new Date(result.now)),
                             hmFmt.format(new Date(result.now))));
-                    renderWeekCard(result);
-                    weekCard.setVisibility(View.VISIBLE);
+                    listHeader.setText(R.string.list_header_week);
+                    backLink.setVisibility(View.GONE);
                 } else {
+                    summaryLabelView.setText(R.string.summary_label);
                     summarySubView.setText(getString(R.string.summary_sub_today, result.rows.size()));
                     dateView.setText(getString(R.string.refreshed_at,
                             dayFmt.format(new Date(result.now)), hmFmt.format(new Date(result.now))));
+                    listHeader.setText(R.string.list_header);
+                    backLink.setVisibility(View.GONE);
+                }
+                summaryView.setText(fmt(result.total));
+                if (week) {
+                    renderWeekCard(result);
+                    weekCard.setVisibility(View.VISIBLE);
+                } else {
                     weekCard.setVisibility(View.GONE);
                 }
-                listHeader.setText(week ? R.string.list_header_week : R.string.list_header);
                 emptyView.setVisibility(result.rows.isEmpty() ? View.VISIBLE : View.GONE);
                 if (result.rows.isEmpty()) {
-                    emptyView.setText(week ? R.string.empty_range : R.string.empty_today);
+                    emptyView.setText(detail ? R.string.empty_day
+                            : (week ? R.string.empty_range : R.string.empty_today));
                 }
                 listHeader.setVisibility(result.rows.isEmpty() ? View.GONE : View.VISIBLE);
             });
@@ -191,40 +214,54 @@ public class MainActivity extends Activity {
 
     /**
      * 读指定范围的数据。
-     * 1) queryAndAggregateUsageStats：区间内按包聚合的前台时长（有记录的应用）。
-     * 2) queryEvents：补充系统统计里没有、但事件里仍残留的包。
-     * 3) 7 天模式再用 queryUsageStats(INTERVAL_DAILY) 按桶拆分每天总时长，画每日分布。
+     * - 今日：当天 0 点至今；
+     * - 最近 7 天汇总：6 天前 0 点至今，共 7 个自然日；
+     * - 7 天中的某一天：该日 0 点到次日 0 点（今天是到此刻）。
+     * 排行和单日详情用 queryAndAggregateUsageStats 的区间聚合，queryEvents 只补充残留包；
+     * 每日分布对 7 天每天单独做区间聚合，保证柱状图和单日详情是同一口径。
      */
-    private Result readRange(int requested) {
+    private Result readResult(int requestedRange, int requestedDay) {
         long now = System.currentTimeMillis();
         Calendar cal = Calendar.getInstance();
         cal.set(Calendar.HOUR_OF_DAY, 0);
         cal.set(Calendar.MINUTE, 0);
         cal.set(Calendar.SECOND, 0);
         cal.set(Calendar.MILLISECOND, 0);
-        long start = cal.getTimeInMillis();
-        if (requested == RANGE_WEEK) {
-            cal.add(Calendar.DAY_OF_YEAR, -(WEEK_DAYS - 1));
-            start = cal.getTimeInMillis();
-        }
+        long todayStart = cal.getTimeInMillis();
+        cal.add(Calendar.DAY_OF_YEAR, -(WEEK_DAYS - 1));
+        long weekStart = cal.getTimeInMillis();
 
+        int selected = (requestedRange == RANGE_WEEK && requestedDay >= 0) ? requestedDay : -1;
         UsageStatsManager usm = (UsageStatsManager) getSystemService(Context.USAGE_STATS_SERVICE);
-        Map<String, Long> durations = new HashMap<>();
 
-        Map<String, UsageStats> agg = usm.queryAndAggregateUsageStats(start, now);
-        if (agg != null) {
-            for (Map.Entry<String, UsageStats> en : agg.entrySet()) {
-                long ms = en.getValue().getTotalTimeInForeground();
-                if (ms > 0) durations.put(en.getKey(), ms);
+        // 每日分布：每天单独做区间聚合，柱状图与单日详情用同一口径
+        long[] dayTotals = new long[WEEK_DAYS];
+        if (requestedRange == RANGE_WEEK) {
+            for (int i = 0; i < WEEK_DAYS; i++) {
+                long ds = addDays(weekStart, i);
+                long de = i == WEEK_DAYS - 1 ? now : addDays(weekStart, i + 1);
+                Map<String, UsageStats> agg = usm.queryAndAggregateUsageStats(ds, de);
+                long sum = 0;
+                if (agg != null) {
+                    for (UsageStats s : agg.values()) sum += s.getTotalTimeInForeground();
+                }
+                dayTotals[i] = sum;
             }
         }
 
-        Map<String, Long> fromEvents = readEvents(usm, start, now);
-        for (Map.Entry<String, Long> en : fromEvents.entrySet()) {
-            if (!durations.containsKey(en.getKey()) && en.getValue() > 0) {
-                durations.put(en.getKey(), en.getValue());
-            }
+        long queryStart;
+        long queryEnd;
+        if (requestedRange == RANGE_WEEK && selected >= 0) {
+            queryStart = addDays(weekStart, selected);
+            queryEnd = selected == WEEK_DAYS - 1 ? now : addDays(weekStart, selected + 1);
+        } else if (requestedRange == RANGE_WEEK) {
+            queryStart = weekStart;
+            queryEnd = now;
+        } else {
+            queryStart = todayStart;
+            queryEnd = now;
         }
+        Map<String, Long> durations = queryByPkg(usm, queryStart, queryEnd);
 
         PackageManager pm = getPackageManager();
         List<Row> out = new ArrayList<>();
@@ -251,55 +288,55 @@ public class MainActivity extends Activity {
         Result res = new Result();
         res.rows = out;
         res.total = total;
-        res.start = start;
+        res.start = requestedRange == RANGE_WEEK ? weekStart : todayStart;
         res.now = now;
-        res.dayTotals = new long[WEEK_DAYS];
+        res.detailStart = selected >= 0 ? addDays(weekStart, selected) : res.start;
+        res.detailEnd = selected >= 0 && selected < WEEK_DAYS - 1
+                ? addDays(weekStart, selected + 1) : now;
+        res.selectedDay = selected;
+        res.dayTotals = dayTotals;
         res.dayLabels = new String[WEEK_DAYS];
 
         Calendar c = Calendar.getInstance();
-        c.setTimeInMillis(start);
+        c.setTimeInMillis(weekStart);
         for (int i = 0; i < WEEK_DAYS; i++) {
             res.dayLabels[i] = weekDayFmt.format(c.getTime());
             c.add(Calendar.DAY_OF_YEAR, 1);
         }
-        if (requested == RANGE_WEEK) {
-            List<UsageStats> daily = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, now);
-            if (daily != null) {
-                for (UsageStats s : daily) {
-                    long ms = s.getTotalTimeInForeground();
-                    if (ms <= 0) continue;
-                    int idx = dayIndex(s.getFirstTimeStamp(), start);
-                    if (idx >= 0 && idx < WEEK_DAYS) res.dayTotals[idx] += ms;
-                }
-            }
-        } else {
-            res.dayTotals[WEEK_DAYS - 1] = total;
-        }
         return res;
     }
 
-    private int dayIndex(long ts, long start) {
-        Calendar a = Calendar.getInstance();
-        a.setTimeInMillis(ts);
-        a.set(Calendar.HOUR_OF_DAY, 0);
-        a.set(Calendar.MINUTE, 0);
-        a.set(Calendar.SECOND, 0);
-        a.set(Calendar.MILLISECOND, 0);
-        Calendar b = Calendar.getInstance();
-        b.setTimeInMillis(start);
-        b.set(Calendar.HOUR_OF_DAY, 0);
-        b.set(Calendar.MINUTE, 0);
-        b.set(Calendar.SECOND, 0);
-        b.set(Calendar.MILLISECOND, 0);
-        return (int) Math.round((a.getTimeInMillis() - b.getTimeInMillis()) / 86400000.0);
+    private long addDays(long base, int days) {
+        Calendar c = Calendar.getInstance();
+        c.setTimeInMillis(base);
+        c.add(Calendar.DAY_OF_YEAR, days);
+        return c.getTimeInMillis();
     }
 
-    /** 从事件流里按包配对 RESUMED/PAUSED（旧版本为 MOVE_TO_FOREGROUND/BACKGROUND，值同为 1/2）。 */
-    private Map<String, Long> readEvents(UsageStatsManager usm, long start, long now) {
+    /** 区间内按包聚合的前台时长；queryEvents 只用来补充系统统计里没有、但事件仍残留的包。 */
+    private Map<String, Long> queryByPkg(UsageStatsManager usm, long start, long end) {
+        Map<String, Long> durations = new HashMap<>();
+        Map<String, UsageStats> agg = usm.queryAndAggregateUsageStats(start, end);
+        if (agg != null) {
+            for (Map.Entry<String, UsageStats> en : agg.entrySet()) {
+                long ms = en.getValue().getTotalTimeInForeground();
+                if (ms > 0) durations.put(en.getKey(), ms);
+            }
+        }
+        Map<String, Long> fromEvents = readEvents(usm, start, end);
+        for (Map.Entry<String, Long> en : fromEvents.entrySet()) {
+            if (!durations.containsKey(en.getKey()) && en.getValue() > 0) {
+                durations.put(en.getKey(), en.getValue());
+            }
+        }
+        return durations;
+    }
+
+    /** 事件流配对，仅作补充；未闭合的会话不结算，避免事件缺失时把很久以前开始的会话算到 end。 */
+    private Map<String, Long> readEvents(UsageStatsManager usm, long start, long end) {
         Map<String, Long> active = new HashMap<>();
         Map<String, Long> total = new HashMap<>();
-
-        UsageEvents events = usm.queryEvents(start, now);
+        UsageEvents events = usm.queryEvents(start, end);
         if (events != null) {
             UsageEvents.Event e = new UsageEvents.Event();
             while (events.hasNextEvent()) {
@@ -315,9 +352,6 @@ public class MainActivity extends Activity {
                     if (s != null) total.merge(pkg, Math.max(0, ts - s), Long::sum);
                 }
             }
-        }
-        for (Map.Entry<String, Long> en : active.entrySet()) {
-            total.merge(en.getKey(), Math.max(0, now - en.getValue()), Long::sum);
         }
         return total;
     }
@@ -402,6 +436,20 @@ public class MainActivity extends Activity {
         card.addView(summarySubView);
 
         header.addView(card);
+
+        backLink = new TextView(this);
+        backLink.setText(R.string.back_to_week);
+        backLink.setTextColor(pal.accent);
+        backLink.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        backLink.setTypeface(Typeface.DEFAULT_BOLD);
+        backLink.setPadding(0, dp(10), 0, 0);
+        backLink.setVisibility(View.GONE);
+        backLink.setOnClickListener(v -> {
+            selectedDay = -1;
+            listView.setSelection(0);
+            refresh();
+        });
+        header.addView(backLink);
         root.addView(header);
 
         // 最近 7 天的每日分布卡片
@@ -527,7 +575,16 @@ public class MainActivity extends Activity {
     private void selectRange(int r) {
         if (range == r) return;
         range = r;
+        selectedDay = -1;
         updateTabs();
+        listView.setSelection(0);
+        refresh();
+    }
+
+    /** 7 天模式下点击某一天的柱子：选中该日详情；再点一次同一根柱子回到 7 天汇总。 */
+    private void selectDay(int idx) {
+        if (range != RANGE_WEEK) return;
+        selectedDay = (selectedDay == idx) ? -1 : idx;
         listView.setSelection(0);
         refresh();
     }
@@ -557,6 +614,7 @@ public class MainActivity extends Activity {
         } else {
             weekBest.setText(getString(R.string.daily_best, fmt(max), res.dayLabels[bestIdx]));
         }
+        int highlight = res.selectedDay >= 0 ? res.selectedDay : WEEK_DAYS - 1;
         for (int i = 0; i < WEEK_DAYS; i++) {
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
@@ -573,7 +631,7 @@ public class MainActivity extends Activity {
             FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
                     dp(22), h, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
             bar.setLayoutParams(blp);
-            bar.setBackground(round(i == WEEK_DAYS - 1 ? pal.accent : pal.barMuted, 11, 0, 0));
+            bar.setBackground(round(i == highlight ? pal.accent : pal.barMuted, 11, 0, 0));
             area.addView(bar);
             col.addView(area);
 
@@ -582,9 +640,11 @@ public class MainActivity extends Activity {
             label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             label.setGravity(Gravity.CENTER);
             label.setPadding(0, dp(6), 0, 0);
-            label.setTextColor(i == WEEK_DAYS - 1 ? pal.accent : pal.sub);
-            if (i == WEEK_DAYS - 1) label.setTypeface(Typeface.DEFAULT_BOLD);
+            label.setTextColor(i == highlight ? pal.accent : pal.sub);
+            if (i == highlight) label.setTypeface(Typeface.DEFAULT_BOLD);
             col.addView(label);
+            final int dayIdx = i;
+            col.setOnClickListener(v -> selectDay(dayIdx));
             dayBars.addView(col);
         }
     }
@@ -717,6 +777,9 @@ public class MainActivity extends Activity {
         long total;
         long start;
         long now;
+        long detailStart;
+        long detailEnd;
+        int selectedDay;
         long[] dayTotals;
         String[] dayLabels;
     }
